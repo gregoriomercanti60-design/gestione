@@ -3793,6 +3793,7 @@ async function doSync(){
   if(d.errors.length){const e=d.errors[0];setTimeout(()=>window.toast&&toast(d.errors.length+' operazioni non accettate dal foglio: '+e.error),50)}
   /* primo accesso in assoluto: il titolare porta nell'app prodotti e magazzino del foglio */
   if(d.rev===0&&d.me.me.role==='admin'&&window.GM&&GM.importSheets())await doSync();
+  else if(d.me.me.role==='admin'&&window.GM&&GM.fixUnits&&GM.fixUnits())await doSync();
 }
 function sync(){
   if(busy)return busy;
@@ -7192,9 +7193,47 @@ function importSheets(){
   if(ME&&!$('#gmApp.hide'))render();
   return true;
 }
+/* correzione unità di misura (13/12): liquidi a bottiglie/fusti, caffè a grammi. Si esegue una volta sola. */
+function fixUnits(){
+  if(!byId(S.items,'pala_ARTH1'))return false;
+  const F=(n,q)=>[n,q];
+  const B1=F('Bottiglia 1 L',1000),B70=F('Bottiglia 70 cl',700),B75=F('Bottiglia 75 cl',750);
+  /* già in ml ma senza formato */
+  const ML={H1:B1,H6:B1,H9:B1,H10:B1,B11:B1,B08:F('Sifone 2 L',2000),SP1:F('Fusto 25 L',25000),FAC5E:F('Fusto 20 L',20000)};
+  /* erano in pezzi: sono bottiglie */
+  const PZ={H2:B75,H3:B75,H5:B70,H7:B70,H8:B70,H11:B70};
+  const it=k=>byId(S.items,'pala_ART'+k),has=i=>S.mov.filter(m=>m.item===i.id&&m.act==='pala').reduce((t,m)=>t+m.q,0);
+  const put=(i,[n,q])=>{i.formats=[{n,q,price:Math.round((i.cost||0)*q*100)/100}]};
+  const adj=(i,q,why)=>{if(q&&!byId(S.mov,'fix_'+i.id))S.mov.push({id:'fix_'+i.id,ts:Date.now(),act:'pala',item:i.id,q,type:'inventario',who:ME?.name||'',uid:ME?.id||'',reason:why,cost:i.cost})};
+  let n=0;
+  for(const[k,f]of Object.entries(ML)){const i=it(k);if(!i||i.unitFix||i.u!=='ml')continue;
+    const x=has(i);if(x>0&&x<=20)adj(i,x*f[1]-x,'il conteggio era in '+(k==='SP1'||k==='FAC5E'?'fusti':'bottiglie'));
+    put(i,f);i.unitFix=1;n++}
+  for(const[k,f]of Object.entries(PZ)){const i=it(k);if(!i||i.unitFix||i.u!=='pz')continue;
+    const q=f[1];for(const m of S.mov)if(m.item===i.id){m.q*=q;if(m.cost)m.cost/=q}
+    i.u='ml';i.cost=(i.cost||0)/q;i.min*=q;i.target*=q;
+    for(const r of Object.values(i.sheetRef||{}))r.factor=q;
+    put(i,f);i.unitFix=1;n++}
+  const c=it('9D2EC');
+  if(c&&!c.unitFix&&c.u==='pz'){
+    const x=has(c);for(const m of S.mov)if(m.item===c.id){m.q*=7;if(m.cost)m.cost/=7}
+    adj(c,-x*7,'il caffè ora si misura in grammi');
+    c.u='g';c.name='Caffè in grani';c.cost=(c.cost||0)/7;c.min=1000;c.target=2000;
+    for(const r of Object.values(c.sheetRef||{}))r.factor=1000;
+    put(c,['Busta 1 kg',1000]);c.unitFix=1;n++}
+  if(!n)return false;
+  /* ricette: la dose esce dal fusto o dalla busta, non più da articoli "bicchiere" */
+  const recipe=(pid,item,q)=>{const p=byId(S.prods,pid);if(p&&byId(S.items,item)&&p.vars[0])p.vars[0].lines=[{i:item,q}]};
+  recipe('p581fedf3','pala_ARTSP1',400);
+  recipe('p82244ade','pala_ARTFAC5E',125);
+  recipe('pc20ab1f8','pala_ART9D2EC',7);
+  for(const k of['B837C','68E9D']){const i=it(k);if(i){i.arch=true;i.unitFix=1}}
+  note('Corrette le unità di misura del magazzino');save();if(!$('#gmApp.hide'))render();
+  return true;
+}
 initSeen();
 
-window.GM={applyRemote,importSheets,
+window.GM={applyRemote,importSheets,fixUnits:()=>{const me=ME;ME=ME||{name:'Gregorio',id:'',role:'Titolare',perms:[]};calc();const r=fixUnits();ME=me;return r},
   show(v,act,me,sub0){const a=act==='foodtruck'?'cicala':'pala';if(S.cfg.act!==a){S.cfg.act=a;S.cart=[];disc=null;fcat=''}if(view!==v){q='';fcat='';cartOpen=false;editing=false}ME=me;view=v;if(sub0)sub=sub0;render()},
   close(){closeDlg();cartOpen=false},voidFromStats,closing:openClosing,
 };
