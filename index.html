@@ -6769,9 +6769,9 @@ const gross=()=>S.cart.filter(l=>l.act===S.cfg.act).reduce((s,l)=>s+l.price*l.qt
 const discount=()=>{const g=gross();return !disc?0:Math.round((disc.type==='pct'?g*Math.min(disc.value,100)/100:Math.min(disc.value,g))*100)/100};
 const cartN=()=>S.cart.reduce((s,l)=>s+l.qty,0);
 function vCassa(){
-  const ps=S.prods.filter(p=>here(p)&&!p.off),cats=S.cats.filter(c=>ps.some(p=>p.cat===c.id));
+  const ps=S.prods.filter(p=>here(p)&&!p.off),cats=S.cats.filter(c=>ps.some(p=>p.cat===c.id||p.also?.includes(c.id)));
   if(fcat&&!cats.some(c=>c.id===fcat))fcat='';
-  const shown=ps.filter(p=>(!fcat||p.cat===fcat)&&p.name.toLowerCase().includes(q.toLowerCase()));
+  const shown=ps.filter(p=>(!fcat||p.cat===fcat||p.also?.includes(fcat))&&p.name.toLowerCase().includes(q.toLowerCase()));
   const last=lastSale(),g=gross(),d=discount();
   let h=tabs([['','Tutti'],...cats.map(c=>[c.id,e(c.name)])],fcat,'fcat')+`<div class="gtools"><input data-q class="gsearch" placeholder="Cerca un prodotto" value="${e(q)}" aria-label="Cerca un prodotto">${can('menu')?btn('editgrid',editing?'✓ Fine':'✎ Foto e tasti','',  '',editing):''}</div>
   <div class="gpg">${shown.map(p=>{const c=byId(S.cats,p.cat),av=Math.max(...p.vars.map(avail)),tracked=p.vars.some(v=>v.lines.length),n=S.cart.filter(l=>l.p===p.id).reduce((s,l)=>s+l.qty,0);
@@ -6974,6 +6974,7 @@ function drawDlg(){
   if(d.kind==='prod')h=`<h1>Registra preparazione</h1>${select('i','Cosa hai preparato',[['','Scegli…'],...S.items.filter(i=>i.prep&&!i.arch).map(i=>[i.id,i.name])])}${field('n','Quante dosi',{num:1})}<p class="mu">Scala gli ingredienti e aggiunge il prodotto finito. Le preparazioni si definiscono nella scheda dell'articolo.</p>${foot()}`;
   if(d.kind==='product'){const p=d.x;
     h=`<h1>${d.isNew?'Nuovo prodotto':e(p.name)}</h1><div class="row">${field('x.name','Nome sul tasto')}${select('x.cat','Categoria',S.cats.map(c=>[c.id,c.name]))}${select('x.act','Venduto da',actOpts())}</div>
+    ${S.cats.some(c=>c.id!==d.x.cat)?`<div class="box"><b>Mostra anche in</b><div class="row">${S.cats.filter(c=>c.id!==d.x.cat&&S.prods.some(o=>(o.act==='both'||d.x.act==='both'||o.act===d.x.act)&&(o.cat===c.id||o.also?.includes(c.id)))).map(c=>btn('alsocat',e(c.name),'s',c.id,!!d.x.also?.includes(c.id))).join('')||'<span class="mu">Non ci sono altre categorie</span>'}</div></div>`:''}
     <div class="box"><b>Foto sul tasto</b>${hasPhoto(p)?`<div class="gprev" style="--img:url('${e(p.img)}')"><span>${e(p.name||'Nome prodotto')}</span></div>`:''}<label>${hasPhoto(p)?'Cambia foto':'Scegli o scatta una foto'}<input type="file" accept="image/*" data-photo></label>${hasPhoto(p)?btn('nophoto','Togli la foto','s d'):''}</div>
     ${p.vars.map((v,n)=>{const c=costOf(usage(v));return `<div class="box"><div class="row">${field(`x.vars.${n}.n`,'Variante')}${field(`x.vars.${n}.price`,'Prezzo €',{num:1})}${p.vars.length>1?btn('rm','✕','s d','x.vars.'+n):''}</div>${v.slots?.length?`<p class="mu">Combo: ${v.slots.map(s=>e(s.n)).join(' + ')}</p>${v.slots.map((s,k)=>`<div class="box">${field(`x.vars.${n}.slots.${k}.n`,'Scelta')}<div class="row">${S.prods.filter(o=>o.id!==p.id&&!o.vars.some(w=>w.slots?.length)).map(o=>btn('copt',e(o.name),'s',`${n}/${k}/${o.id}`,s.opts.includes(o.id))).join('')}</div>${btn('rm','Togli scelta','s d',`x.vars.${n}.slots.${k}`)}</div>`).join('')}`:`<div class="mu">Ricetta di una porzione</div>${recipe(`x.vars.${n}.lines`,v.lines)}${v.lines.length?`<p class="mu">Costo ${eur(c)} · food cost ${v.price?Math.round(c/v.price*100):0}% · margine ${eur(v.price-c)} · prezzo consigliato ${eur(Math.ceil(c/(S.cfg.target/100)*10)/10)}</p>`:''}`} ${btn('addslot','+ scelta combo','s',n)}</div>`}).join('')}
     ${btn('addv','+ variante','s')}<div class="box"><b>Opzioni proposte in cassa</b><div class="row">${S.mods.map(m=>btn('pmod',e(m.name),'s',m.id,p.mods.includes(m.id))).join('')}</div></div>
@@ -7032,6 +7033,7 @@ function count(){
 const getPath=p=>{const k=p.split('.'),last=k.pop();return[k.reduce((x,y)=>x[y],D),last]};
 document.addEventListener('click',ev=>{
   const b=ev.target.closest('#gmApp [data-a],#gmDlg [data-a]');if(!b||!ME)return;const a=b.dataset.a,id=b.dataset.id;
+  if(a==='alsocat'){const l=D.x.also||[];D.x.also=l.includes(id)?l.filter(c=>c!==id):[...l,id];return drawDlg()}
   if(a==='editgrid'){editing=!editing;return render()}
   if(a==='nophoto'){delete D.x.img;return drawDlg()}
   if(a==='closing')return openClosing();
