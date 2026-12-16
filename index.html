@@ -3793,7 +3793,7 @@ async function doSync(){
   if(d.errors.length){const e=d.errors[0];setTimeout(()=>window.toast&&toast(d.errors.length+' operazioni non accettate dal foglio: '+e.error),50)}
   /* primo accesso in assoluto: il titolare porta nell'app prodotti e magazzino del foglio */
   if(d.rev===0&&d.me.me.role==='admin'&&window.GM&&GM.importSheets())await doSync();
-  else if(d.me.me.role==='admin'&&window.GM&&GM.fixUnits&&GM.fixUnits())await doSync();
+  else if(d.me.me.role==='admin'&&window.GM&&GM.fixUnits){const a=GM.fixUnits(),b=GM.fixRecipes&&GM.fixRecipes();if(a||b)await doSync()}
 }
 function sync(){
   if(busy)return busy;
@@ -7231,9 +7231,41 @@ function fixUnits(){
   note('Corrette le unità di misura del magazzino');save();if(!$('#gmApp.hide'))render();
   return true;
 }
+/* ricette mancanti del menù: una sola volta, solo dove la ricetta è ancora vuota */
+function fixRecipes(){
+  const h=byId(S.items,'pala_ARTH1');
+  if(!h||!h.unitFix||S.cfg.rcpFix)return false;
+  const it=id=>byId(S.items,id),pr=id=>byId(S.prods,id);
+  const empty=p=>p&&p.vars[0]&&!(p.vars[0].lines||[]).length&&!(p.vars[0].slots||[]).length;
+  const set=(pid,lines)=>{const p=pr(pid);if(empty(p)&&lines.every(l=>it(l.i))){p.vars[0].lines=lines;return 1}return 0};
+  let n=0;
+  /* costo fisso per i drink: 1 € di food cost, articolo nascosto che non si conta in magazzino */
+  if(!it('pala_ARTCDRINK'))S.items.push({id:'pala_ARTCDRINK',name:'Costo fisso drink (1 €)',cat:'ALTRO',u:'pz',min:0,target:0,cost:1,formats:[],act:'pala',sup:'',allerg:[],waste:0,soft:true,note:'Serve solo a contare 1 € di costo per ogni drink venduto',prep:null,sheetRef:{},arch:true});
+  n+=set('p455f5f46',[{i:'pala_ARTH1',q:45},{i:'pala_ARTFAC5E',q:100},{i:'pala_ARTB08',q:20}]); /* SPRITZ */
+  n+=set('p100f082b',[{i:'pala_ARTCDRINK',q:1}]); /* DRINK */
+  n+=set('p7a92f6ab',[{i:'pala_ARTH4',q:1}]); /* BIRRA 33 */
+  n+=set('p15024bf2',[{i:'pala_ARTB03',q:1}]); /* TE LIMONE */
+  /* patatine in sacchetto: una variante per gusto */
+  const ps=pr('p3b43b7f0');
+  if(empty(ps)&&ps.vars.length===1&&['C10','C11','C12'].every(k=>it('pala_ART'+k))){
+    const price=ps.vars[0].price;
+    ps.vars=['C10','C11','C12'].map(k=>({id:'pv_'+k,n:it('pala_ART'+k).name.split(' · ').pop(),price,lines:[{i:'pala_ART'+k,q:1}]}));n++}
+  /* combo: popup con la scelta della bibita */
+  const cat=S.cats[0]?.id;
+  const hid=(id,name,item)=>{if(!pr(id)&&it(item))S.prods.push({id,name,cat,act:'pala',vars:[{id:'v1',n:'Porzione',price:0,lines:[{i:item,q:1}]}],mods:[],off:true,note:'Serve solo come scelta dentro i combo'})};
+  hid('pc_aqnat','Acqua naturale','pala_ARTA02');hid('pc_aqgas','Acqua gassata','pala_ARTA01');
+  const slot=(pid,name,opts)=>{const p=pr(pid);if(empty(p)){p.vars[0].slots=[{n:name,opts:opts.filter(o=>pr(o))}];n++}};
+  slot('peb846a4e','Bibita',['pb319b57f','p70213014','p15024bf2','pc_aqnat','pc_aqgas']); /* PIZZA BIBITA */
+  slot('p878505d8','Acqua',['pc_aqnat','pc_aqgas']);                                       /* PIZZA ACQUA */
+  slot('p0220096e','Birra',['p581fedf3','p7a92f6ab']);                                      /* PIZZA BIRRA */
+  S.cfg.rcpFix=1;
+  note('Impostate le ricette mancanti (spritz, drink, birra 33, tè, patatine, combo)');save();if(!$('#gmApp.hide'))render();
+  return true;
+}
+
 initSeen();
 
-window.GM={applyRemote,importSheets,fixUnits:()=>{const me=ME;ME=ME||{name:'Gregorio',id:'',role:'Titolare',perms:[]};calc();const r=fixUnits();ME=me;return r},
+window.GM={applyRemote,importSheets,fixUnits:()=>{const me=ME;ME=ME||{name:'Gregorio',id:'',role:'Titolare',perms:[]};calc();const r=fixUnits();ME=me;return r},fixRecipes:()=>{const me=ME;ME=ME||{name:'Gregorio',id:'',role:'Titolare',perms:[]};calc();const r=fixRecipes();ME=me;return r},
   show(v,act,me,sub0){const a=act==='foodtruck'?'cicala':'pala';if(S.cfg.act!==a){S.cfg.act=a;S.cart=[];disc=null;fcat=''}if(view!==v){q='';fcat='';cartOpen=false;editing=false}ME=me;view=v;if(sub0)sub=sub0;render()},
   close(){closeDlg();cartOpen=false},voidFromStats,closing:openClosing,
 };
